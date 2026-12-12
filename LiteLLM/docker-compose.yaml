@@ -29,6 +29,9 @@ services:
       - TYPESAFE_VERSION=${TYPESAFE_VERSION}
     env_file:
       - .env
+    restart: unless-stopped
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
     depends_on:
       - litellm_db
       - litellm_redis
