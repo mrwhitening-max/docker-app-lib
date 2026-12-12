@@ -8,30 +8,69 @@ services:
           memory: 2g
     ports:
       - "4000-4001:4000"
-    configs:
-      - source: litellm_config
-        target: /app/config.yaml
-    command: [ "--config", "/app/config.yaml", "--port", "4000", "--num_workers", "2" ]
+    # Schreibt bei jedem Start die Konfiguration in eine Datei
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf '%s\n' "$$LITELLM_CONFIG_YAML" > /tmp/config.yaml &&
+        exec litellm --config /tmp/config.yaml --port 4000 --num_workers 2
     networks:
       - internal
     environment:
-      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY:-sk-1234}
-      - DATABASE_URL=postgresql://${LITELLM_POSTGRES_USER:-postgres}:${LITELLM_POSTGRES_PASSWORD}@${LITELLM_POSTGRES_HOST:-litellm_db}:${LITELLM_POSTGRES_PORT:-5432}/${LITELLM_POSTGRES_DB:-postgres}
-      - STORE_MODEL_IN_DB=True
-      - STORE_PROMPTS_IN_SPEND_LOGS=True
-      - UI_USERNAME=${UI_USERNAME}
-      - UI_PASSWORD=${UI_PASSWORD}
-      - REDIS_HOST=${LITELLM_REDIS_HOST:-litellm_redis}
-      - REDIS_PORT=${LITELLM_REDIS_PORT:-6379}
-      - OLLAMA_API_BASE=${OLLAMA_API_BASE}
-      - TYPESAFE_API_KEY=${TYPESAFE_API_KEY}
-      - VERCEL_AI_GATEWAY_API_KEY=${VERCEL_AI_GATEWAY_API_KEY}
-      - TYPESAFE_VERSION=${TYPESAFE_VERSION}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-1234}
+      DATABASE_URL: postgresql://${LITELLM_POSTGRES_USER:-postgres}:${LITELLM_POSTGRES_PASSWORD}@${LITELLM_POSTGRES_HOST:-litellm_db}:${LITELLM_POSTGRES_PORT:-5432}/${LITELLM_POSTGRES_DB:-postgres}
+      STORE_MODEL_IN_DB: "True"
+      STORE_PROMPTS_IN_SPEND_LOGS: "True"
+      UI_USERNAME: ${UI_USERNAME}
+      UI_PASSWORD: ${UI_PASSWORD}
+      REDIS_HOST: ${LITELLM_REDIS_HOST:-litellm_redis}
+      REDIS_PORT: ${LITELLM_REDIS_PORT:-6379}
+      OLLAMA_API_BASE: ${OLLAMA_API_BASE}
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY}
+      VERCEL_AI_GATEWAY_API_KEY: ${VERCEL_AI_GATEWAY_API_KEY}
+      TYPESAFE_VERSION: ${TYPESAFE_VERSION}
+      LITELLM_CONFIG_YAML: |
+        model_list:
+          # OLLAMA (remote)
+          - model_name: ollama/*
+            litellm_params:
+              model: ollama/*
+              api_base: os.environ/OLLAMA_API_BASE
+
+          - model_name: typesafe-ai/jev-${TYPESAFE_VERSION}
+            litellm_params:
+              model: typesafe/typesafe-ai/jev
+              api_base: https://ai-gateway.vercel.sh/typesafe
+              api_key: os.environ/TYPESAFE_API_KEY
+              input_cost_per_token: 0.000000042
+              output_cost_per_token: 0
+            model_info:
+              mode: decisions
+
+        general_settings:
+          forward_openai_org_id: true
+          store_prompts_in_spend_logs: true
+          maximum_spend_logs_retention_period: "7d"
+          maximum_spend_logs_retention_interval: "1d"
+
+        litellm_settings:
+          enable_json_schema_validation: True
+          drop_params: True
+          num_retries: 3
+          allowed_fails: 3
+          cooldown_time: 30
+          cache: True
+          cache_params:
+            type: redis
+
+        router_settings:
+          routing_strategy: usage-based-routing-v2
+          redis_host: litellm_redis
+          redis_port: 6379
+          enable_pre_call_checks: true
     env_file:
       - .env
     restart: unless-stopped
-    volumes:
-      - ./config.yaml:/app/config.yaml:ro
     depends_on:
       - litellm_db
       - litellm_redis
@@ -58,55 +97,13 @@ services:
     container_name: litellm_redis
     restart: always
     volumes:
-      - redis_data:/root/redis
+      - redis_data:/data
     environment:
       - REDIS_HOST=${LITELLM_REDIS_HOST:-litellm_redis}
       - REDIS_PORT=${LITELLM_REDIS_PORT:-6379}
       - REDIS_SSL=False
     networks:
       - internal
-
-configs:
-  litellm_config:
-    content: |
-      model_list:
-        # OLLAMA (remote)
-        - model_name: ollama/*
-          litellm_params:
-            model: ollama/*
-            api_base: os.environ/OLLAMA_API_BASE
-
-        - model_name: typesafe-ai/jev-${TYPESAFE_VERSION}
-          litellm_params:
-            model: typesafe/typesafe-ai/jev
-            api_base: https://ai-gateway.vercel.sh/typesafe
-            api_key: os.environ/TYPESAFE_API_KEY
-            input_cost_per_token: 0.000000042
-            output_cost_per_token: 0
-          model_info:
-            mode: decisions
-
-      general_settings:
-        forward_openai_org_id: true
-        store_prompts_in_spend_logs: true
-        maximum_spend_logs_retention_period: "7d"
-        maximum_spend_logs_retention_interval: "1d"
-
-      litellm_settings:
-        enable_json_schema_validation: True
-        drop_params: True
-        num_retries: 3
-        allowed_fails: 3
-        cooldown_time: 30
-        cache: True
-        cache_params:
-          type: redis
-
-      router_settings:
-        routing_strategy: usage-based-routing-v2
-        redis_host: litellm_redis
-        redis_port: 6379
-        enable_pre_call_check: true
 
 volumes:
   postgres_data:
